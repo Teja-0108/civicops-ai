@@ -1,0 +1,6 @@
+{
+  "name": "CivicOps AI",
+  "description": "Making cities better, one report at a time. A human-centered smart city prototype for citizen infrastructure reporting and municipal triage.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
