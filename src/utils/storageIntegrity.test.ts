@@ -479,60 +479,75 @@ test('mutations refuse to write while another tab reset phase is resetting', asy
 });
 
 test('Web Locks unavailable returns coordinated: false and lock/work errors return structured failures', async () => {
-  // No lock manager in Node globalThis.navigator -> coordinated: false.
-  assert.equal(hasWebLocksSupport(), false);
-  const storage = createMemoryStorage({
-    [REPORTS_STORAGE_KEY]: JSON.stringify(INITIAL_DEMO_REPORTS),
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', {
+    value: {},
+    configurable: true,
+    writable: true,
+    enumerable: originalNavigator?.enumerable ?? true,
   });
-  const uncoordinated = await runTransactionalMutation({
-    storage,
-    fallback: INITIAL_DEMO_REPORTS,
-    expectedEpoch: 0,
-    buildNext: (latest) => ({ ok: true, nextReports: latest, payload: 'ok' }),
-  });
-  assert.equal(uncoordinated.ok, true);
-  assert.equal(uncoordinated.coordinated, false);
+  try {
+    // No lock manager in Node globalThis.navigator -> coordinated: false.
+    assert.equal(hasWebLocksSupport(), false);
+    const storage = createMemoryStorage({
+      [REPORTS_STORAGE_KEY]: JSON.stringify(INITIAL_DEMO_REPORTS),
+    });
+    const uncoordinated = await runTransactionalMutation({
+      storage,
+      fallback: INITIAL_DEMO_REPORTS,
+      expectedEpoch: 0,
+      buildNext: (latest) => ({ ok: true, nextReports: latest, payload: 'ok' }),
+    });
+    assert.equal(uncoordinated.ok, true);
+    assert.equal(uncoordinated.coordinated, false);
 
-  // Rejecting lock manager returns structured lock_failed instead of rejecting.
-  const failingLock: StorageLockManager = {
-    request: async () => {
-      throw new Error('Lock aborted by browser');
-    },
-  };
-  const lockErr = await runTransactionalMutation({
-    storage,
-    fallback: INITIAL_DEMO_REPORTS,
-    expectedEpoch: 0,
-    lockManager: failingLock,
-    buildNext: (latest) => ({ ok: true, nextReports: latest, payload: 'never' }),
-  });
-  assert.equal(lockErr.ok, false);
-  if (!lockErr.ok) {
-    assert.equal(lockErr.code, 'lock_failed');
-    assert.ok(lockErr.error.includes('Lock aborted by browser'));
+    // Rejecting lock manager returns structured lock_failed instead of rejecting.
+    const failingLock: StorageLockManager = {
+      request: async () => {
+        throw new Error('Lock aborted by browser');
+      },
+    };
+    const lockErr = await runTransactionalMutation({
+      storage,
+      fallback: INITIAL_DEMO_REPORTS,
+      expectedEpoch: 0,
+      lockManager: failingLock,
+      buildNext: (latest) => ({ ok: true, nextReports: latest, payload: 'never' }),
+    });
+    assert.equal(lockErr.ok, false);
+    if (!lockErr.ok) {
+      assert.equal(lockErr.code, 'lock_failed');
+      assert.ok(lockErr.error.includes('Lock aborted by browser'));
+    }
+
+    // Throwing buildNext returns structured validation_failed instead of rejecting.
+    const buildThrow = await runTransactionalMutation({
+      storage,
+      fallback: INITIAL_DEMO_REPORTS,
+      expectedEpoch: 0,
+      buildNext: () => {
+        throw new Error('Unexpected builder error');
+      },
+    });
+    assert.equal(buildThrow.ok, false);
+    if (!buildThrow.ok) {
+      assert.equal(buildThrow.code, 'validation_failed');
+      assert.ok(buildThrow.error.includes('Unexpected builder error'));
+    }
+
+    // Direct withStorageLock catches synchronous throw in fallback mode.
+    const directErr = await withStorageLock(() => {
+      throw new Error('Sync failure');
+    });
+    assert.equal(directErr.ok, false);
+    assert.equal(directErr.coordinated, false);
+  } finally {
+    if (originalNavigator) {
+      Object.defineProperty(globalThis, 'navigator', originalNavigator);
+    } else {
+      delete (globalThis as Record<string, unknown>).navigator;
+    }
   }
-
-  // Throwing buildNext returns structured validation_failed instead of rejecting.
-  const buildThrow = await runTransactionalMutation({
-    storage,
-    fallback: INITIAL_DEMO_REPORTS,
-    expectedEpoch: 0,
-    buildNext: () => {
-      throw new Error('Unexpected builder error');
-    },
-  });
-  assert.equal(buildThrow.ok, false);
-  if (!buildThrow.ok) {
-    assert.equal(buildThrow.code, 'validation_failed');
-    assert.ok(buildThrow.error.includes('Unexpected builder error'));
-  }
-
-  // Direct withStorageLock catches synchronous throw in fallback mode.
-  const directErr = await withStorageLock(() => {
-    throw new Error('Sync failure');
-  });
-  assert.equal(directErr.ok, false);
-  assert.equal(directErr.coordinated, false);
 });
 
 test('backup creation followed by main write failure keeps write failure first in combined warning', async () => {
