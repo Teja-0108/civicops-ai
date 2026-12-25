@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { applyReportsCommit, initialReportsCommitState } from './reportsRevision';
 import { INITIAL_DEMO_REPORTS } from '../data/demoReports';
 import {
   AIAnalysisResult,
@@ -137,8 +138,13 @@ function readInitialState(): InitialLoadResult {
 export function useReportsStore() {
   const [initialLoad] = useState<InitialLoadResult>(() => readInitialState());
 
-  const [reports, setReports] = useState<CivicReport[]>(initialLoad.reports);
+  const [commitState, setCommitState] = useState(() => initialReportsCommitState(initialLoad.reports));
   const reportsRef = useRef<CivicReport[]>(initialLoad.reports);
+
+  const commitReports = useCallback((nextReports: CivicReport[]) => {
+    reportsRef.current = nextReports;
+    setCommitState(prev => applyReportsCommit(prev, nextReports));
+  }, []);
   const epochRef = useRef<number>(initialLoad.epoch);
   const epochPhaseRef = useRef<'resetting' | 'ready'>(initialLoad.epochPhase);
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -181,8 +187,7 @@ export function useReportsStore() {
       if (phase === 'resetting') {
         epochRef.current = nextEpoch;
         epochPhaseRef.current = 'resetting';
-        reportsRef.current = INITIAL_DEMO_REPORTS;
-        setReports(INITIAL_DEMO_REPORTS);
+        commitReports(INITIAL_DEMO_REPORTS);
         pushWarning(
           'Another tab is resetting the demonstration dataset. This tab was refreshed so deleted reports are not restored.'
         );
@@ -194,8 +199,7 @@ export function useReportsStore() {
         const inspection = inspectRawPayload(raw, INITIAL_DEMO_REPORTS);
         epochRef.current = nextEpoch;
         epochPhaseRef.current = 'ready';
-        reportsRef.current = inspection.reports;
-        setReports(inspection.reports);
+        commitReports(inspection.reports);
         pushWarning(
           inspection.warning ??
             'Another tab reset the demonstration dataset. This tab was refreshed to the latest state.'
@@ -237,8 +241,7 @@ export function useReportsStore() {
 
       if (event.newValue === null) {
         epochRef.current = epochState.epoch;
-        reportsRef.current = INITIAL_DEMO_REPORTS;
-        setReports(INITIAL_DEMO_REPORTS);
+        commitReports(INITIAL_DEMO_REPORTS);
         pushWarning(
           'Saved browser report data was cleared in another tab. Showing the demonstration dataset.'
         );
@@ -259,13 +262,12 @@ export function useReportsStore() {
       }
 
       const merged = mergeReportLists(reportsRef.current, inspection.reports);
-      reportsRef.current = merged;
-      setReports(merged);
+      commitReports(merged);
     };
 
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
-  }, [pushWarning]);
+  }, [pushWarning, commitReports]);
 
   const addReport = useCallback(
     async (payload: NewReportPayload): Promise<StoreActionResult> => {
@@ -321,8 +323,7 @@ export function useReportsStore() {
       if (!outcome.ok) {
         if (outcome.code === 'stale_epoch' && outcome.latestReports && outcome.latestEpoch !== undefined) {
           epochRef.current = outcome.latestEpoch;
-          reportsRef.current = outcome.latestReports;
-          setReports(outcome.latestReports);
+          commitReports(outcome.latestReports);
         }
         if (outcome.warning) {
           pushWarning(outcome.warning);
@@ -333,15 +334,14 @@ export function useReportsStore() {
       }
 
       epochRef.current = outcome.epoch;
-      reportsRef.current = outcome.reports;
-      setReports(outcome.reports);
+      commitReports(outcome.reports);
       // Keep any existing recovery/corruption warning visible until explicitly acknowledged.
       if (outcome.warning) {
         pushWarning(outcome.warning);
       }
       return { ok: true, report: outcome.payload, coordinated: outcome.coordinated };
     },
-    [pushWarning, recordCoordination]
+    [pushWarning, recordCoordination, commitReports]
   );
 
   const updateReportStatus = useCallback(
@@ -375,8 +375,7 @@ export function useReportsStore() {
       if (!outcome.ok) {
         if (outcome.code === 'stale_epoch' && outcome.latestReports && outcome.latestEpoch !== undefined) {
           epochRef.current = outcome.latestEpoch;
-          reportsRef.current = outcome.latestReports;
-          setReports(outcome.latestReports);
+          commitReports(outcome.latestReports);
         }
         if (outcome.warning) {
           pushWarning(outcome.warning);
@@ -387,14 +386,13 @@ export function useReportsStore() {
       }
 
       epochRef.current = outcome.epoch;
-      reportsRef.current = outcome.reports;
-      setReports(outcome.reports);
+      commitReports(outcome.reports);
       if (outcome.warning) {
         pushWarning(outcome.warning);
       }
       return { ok: true, report: outcome.payload, coordinated: outcome.coordinated };
     },
-    [pushWarning, recordCoordination]
+    [pushWarning, recordCoordination, commitReports]
   );
 
   const addAdminNote = useCallback(
@@ -433,8 +431,7 @@ export function useReportsStore() {
       if (!outcome.ok) {
         if (outcome.code === 'stale_epoch' && outcome.latestReports && outcome.latestEpoch !== undefined) {
           epochRef.current = outcome.latestEpoch;
-          reportsRef.current = outcome.latestReports;
-          setReports(outcome.latestReports);
+          commitReports(outcome.latestReports);
         }
         if (outcome.warning) {
           pushWarning(outcome.warning);
@@ -445,14 +442,13 @@ export function useReportsStore() {
       }
 
       epochRef.current = outcome.epoch;
-      reportsRef.current = outcome.reports;
-      setReports(outcome.reports);
+      commitReports(outcome.reports);
       if (outcome.warning) {
         pushWarning(outcome.warning);
       }
       return { ok: true, report: outcome.payload, coordinated: outcome.coordinated };
     },
-    [pushWarning, recordCoordination]
+    [pushWarning, recordCoordination, commitReports]
   );
 
   const resetDemoData = useCallback(async (): Promise<StoreResetResult> => {
@@ -467,8 +463,7 @@ export function useReportsStore() {
     if (!outcome.ok) {
       if (outcome.code === 'stale_epoch' && outcome.latestReports && outcome.latestEpoch !== undefined) {
         epochRef.current = outcome.latestEpoch;
-        reportsRef.current = outcome.latestReports;
-        setReports(outcome.latestReports);
+        commitReports(outcome.latestReports);
       }
       if (outcome.warning) {
         pushWarning(outcome.warning);
@@ -479,16 +474,16 @@ export function useReportsStore() {
     }
 
     epochRef.current = outcome.epoch;
-    reportsRef.current = outcome.reports;
-    setReports(outcome.reports);
+    commitReports(outcome.reports);
     if (outcome.warning) {
       pushWarning(outcome.warning);
     }
     return { ok: true, coordinated: outcome.coordinated };
-  }, [pushWarning, recordCoordination]);
+  }, [pushWarning, recordCoordination, commitReports]);
 
   return {
-    reports,
+    reports: commitState.reports,
+    reportsRevision: commitState.revision,
     isLoading,
     storageWarning,
     storageWarnings,
